@@ -1,0 +1,91 @@
+version: "3.9"
+
+services:
+
+  # ── PostgreSQL ──────────────────────────────────────────────
+  postgres:
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
+    container_name: growthradar-postgres
+    environment:
+      POSTGRES_DB: growthradar
+      POSTGRES_USER: growthradar
+      POSTGRES_PASSWORD: growthradar
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U growthradar -d growthradar"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - growthradar-net
+
+  # ── Temporal (requires Cassandra or PostgreSQL backend) ─────
+  temporal:
+    image: temporalio/auto-setup:1.23.2
+    container_name: growthradar-temporal
+    environment:
+      - DB=postgresql
+      - DB_PORT=5432
+      - POSTGRES_USER=growthradar
+      - POSTGRES_PWD=growthradar
+      - POSTGRES_SEEDS=postgres
+      - DYNAMIC_CONFIG_FILE_PATH=config/dynamicconfig/development-sql.yaml
+    ports:
+      - "7233:7233"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - growthradar-net
+
+  # ── Temporal Web UI ─────────────────────────────────────────
+  temporal-ui:
+    image: temporalio/ui:2.26.2
+    container_name: growthradar-temporal-ui
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:3000
+    ports:
+      - "8088:8080"
+    depends_on:
+      - temporal
+    networks:
+      - growthradar-net
+
+  # ── GrowthRadar API ─────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: growthradar-api
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: growthradar
+      DB_USERNAME: growthradar
+      DB_PASSWORD: growthradar
+      TEMPORAL_HOST: temporal
+      TEMPORAL_PORT: 7233
+      TEMPORAL_NAMESPACE: default
+      SERVER_PORT: 8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+    networks:
+      - growthradar-net
+
+volumes:
+  postgres_data:
+
+networks:
+  growthradar-net:
+    driver: bridge

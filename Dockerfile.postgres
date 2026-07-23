@@ -1,0 +1,13 @@
+FROM postgres:16-alpine
+
+# Copy the Flyway migration SQL as a Docker init script.
+# Postgres runs all *.sql files in /docker-entrypoint-initdb.d/ on first start
+# (i.e., when the data volume is empty), so the schema is created before the
+# application ever connects.
+#
+# Flyway is configured with baseline-on-migrate=true, so when the API boots it
+# sees the tables already exist, creates the flyway_schema_history table with
+# V1 marked as the baseline, and does not attempt to re-run the migration.
+
+COPY src/main/resources/db/migration/V1__initial_schema.sql \
+     /docker-entrypoint-initdb.d/01_schema.sql
